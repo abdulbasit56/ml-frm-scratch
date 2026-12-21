@@ -1,6 +1,6 @@
 # Skin Cancer Detector
 
-> Course 2 Project · [Andrew Ng's Machine Learning Specialization](https://www.coursera.org/specializations/machine-learning-introduction) · XGBoost + Neural Network, fused
+> Course 2 Project · [Andrew Ng's Machine Learning Specialization](https://www.coursera.org/specializations/machine-learning-introduction) · XGBoost + Neural Network, fused · Final project: patient-grouped K-fold CV, PCA, K-means, ensemble learning
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit)](https://cancer-c2.streamlit.app/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python)](https://www.python.org/)
@@ -29,6 +29,16 @@ The two probabilities are **combined (fused)**. The decision threshold is set lo
 | **Fused** | **Both** | **85.5%** | **0.952** | **5** |
 
 The fused model catches **97% of malignant cases** (up from 89%), at the cost of a few more false alarms. For a screening tool, that is the right trade.
+
+**Final project update:** the evaluation was redone with patient-grouped 5-fold
+cross-validation, and PCA, K-means and ensemble learning (bagging + stacking)
+were tested. The honest headline: the midterm AUC was inflated by patient
+leakage and missingness leakage — XGBoost drops from AUC 0.945 (all columns)
+to **0.881** once five leaky columns are dropped, PCA lifts the image ANN
+from 0.571 to **0.613**, pixel K-means finds no diagnostic clusters
+(ARI ≈ 0), and a stacking ensemble reaches **0.887** out-of-fold AUC.
+See [Final Project Extensions](#final-project-extensions) below. The live app
+still serves the saved midterm fused model and now shows these findings too.
 
 **[→ Try the live app](https://cancer-c2.streamlit.app/)**
 
@@ -96,9 +106,11 @@ Binary cross-entropy, Adam (lr = 0.001), L2 regularisation (0.0001), early stopp
 ## Future Work
 
 - Replace the dense network with a **CNN / transfer learning** (e.g. MobileNet, EfficientNet) on **colour** images with augmentation
-- Split by **patient**, not by image, since some patients have several photos and could appear in both train and test
-- Use **k-fold cross-validation** for more reliable scores on a small dataset
-- Try **stacking** (a small model that learns how to combine the two probabilities) instead of a fixed weighted average
+- ~~Split by **patient**, not by image~~ — done in the final project (patient-grouped folds)
+- ~~Use **k-fold cross-validation**~~ — done in the final project (5 patient-grouped folds)
+- ~~Try **stacking** instead of a fixed weighted average~~ — done in the final project (stacking 7 base models)
+- Fix the missingness leak at the source: collect the same fields for benign and malignant cases
+- Deploy the stacking ensemble in the app (currently evaluated offline only)
 
 ---
 
@@ -106,7 +118,7 @@ Binary cross-entropy, Adam (lr = 0.001), L2 regularisation (0.0001), early stopp
 
 ```
 Skin_Cancer_Detection/
-├── app.py                  # Streamlit app: upload photo + enter details → prediction
+├── app.py                  # Streamlit app: upload photo + enter details → prediction (+ final-project findings)
 ├── requirements.txt
 ├── eda.ipynb               # Data exploration & cleaning → metadata_cleaned.csv
 ├── img_processing.py       # Photos → greyscale 64×64 arrays → images_greyscale.npy
@@ -114,6 +126,16 @@ Skin_Cancer_Detection/
 ├── xgb.py                  # Train XGBoost on metadata → models/xgb_model.json
 ├── ANN.py                  # Train neural network on images → models/ann_model.keras
 ├── fusion.py               # Choose fusion weight + threshold on CV, evaluate on test
+├── cv_utils.py             # Final: shared patient-grouped CV helpers
+├── make_folds.py           # Final: patient-grouped dev/test + 5 folds → splits_cv/
+├── baseline_cv.py          # Final: K-fold baselines (XGBoost A/B, bagging, logreg, ANN)
+├── pca_analysis.py         # Final: PCA on pixels + metadata (scree, eigenlesions)
+├── pca_downstream.py       # Final: ANN/logreg on PCA components vs k
+├── kmeans_analysis.py      # Final: K-means on pixels + metadata, distance features
+├── ensemble.py             # Final: averaging, voting, stacking, one-time test eval
+├── splits_cv/              # Final: patient-grouped fold indices (folds.npz)
+├── results/                # Final: CV tables, OOF probabilities, final test results
+├── figures/                # Final: PCA / K-means / ensemble plots (embedded below)
 ├── test.ipynb              # Scratch notebook used while experimenting with the ANN
 ├── metadata.csv            # Raw PAD-UFES-20 metadata
 ├── metadata_cleaned.csv    # Cleaned metadata
@@ -145,6 +167,18 @@ python fusion.py           # choose weight + threshold
 
 > The large image arrays (`images_greyscale.npy`, `splits/X_*.npy`) are not in the repo. Steps 1–2 regenerate them.
 
+**Run the final-project pipeline** (needs `images_greyscale.npy` +
+`images_ids.npy` in the project folder, from step 1 above):
+```bash
+python make_folds.py       # patient-grouped dev/test split + 5 folds
+python baseline_cv.py      # K-fold baselines incl. bagging
+python pca_analysis.py     # PCA exploration + figures
+python pca_downstream.py   # downstream models on PCA components
+python kmeans_analysis.py  # K-means clusters + distance features
+python ensemble.py         # stacking + one-time held-out test evaluation
+```
+Outputs land in `results/` and `figures/`.
+
 ---
 
 ---
@@ -157,8 +191,9 @@ learning**. The midterm sections above are unchanged; everything below is
 new. All new code is in new files (`cv_utils.py`, `make_folds.py`,
 `baseline_cv.py`, `pca_analysis.py`, `pca_downstream.py`,
 `kmeans_analysis.py`, `ensemble.py`), run in that order from the project
-folder with `python <script>.py`. The Streamlit app and the saved midterm
-models in `models/` are untouched and still work as before.
+folder with `python <script>.py`. The saved midterm models in `models/` are
+untouched; the Streamlit app still serves the midterm fused model and now
+also displays the final-project findings.
 
 ### Method: patient-grouped folds and the missingness leak
 

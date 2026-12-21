@@ -27,7 +27,8 @@ YES_NO = {"Unknown": np.nan, "No": 0, "Yes": 1}
 
 st.set_page_config(page_title="Skin Cancer Detector", page_icon="🩺", layout="centered")
 st.title("Skin Cancer Detector")
-st.caption("XGBoost on patient metadata + ANN on the lesion image, fused into one prediction")
+st.caption("XGBoost on patient metadata + ANN on the lesion image, fused into one prediction. "
+           "Final project: patient-grouped K-fold, PCA, K-means and ensemble learning (see below).")
 st.warning("Learning project only, not a medical tool. See a dermatologist about any lesion you're worried about.")
 
 
@@ -135,3 +136,47 @@ if st.button("Predict", use_container_width=True):
 
         except FileNotFoundError:
             st.error("Saved models not found. Run `xgb.py`, `ANN.py` and then `fusion.py` first.")
+
+
+# ── FINAL PROJECT EXTENSIONS ─────────────────────────────────────────────────
+# The prediction above still uses the saved midterm fused model. The final
+# project re-evaluated everything honestly and tested four new topics offline;
+# the stacking ensemble was evaluated but is not the deployed predictor.
+st.divider()
+st.subheader("Final project extensions")
+st.write(
+    "For the final project the evaluation was redone with **patient-grouped "
+    "5-fold cross-validation** (no patient appears in both train and test), "
+    "and **PCA**, **K-means** and **ensemble learning** were tested. "
+    "Full details, figures and code are in the README and the new scripts "
+    "(`baseline_cv.py`, `pca_analysis.py`, `kmeans_analysis.py`, `ensemble.py`)."
+)
+
+f1, f2, f3 = st.columns(3)
+f1.metric("XGBoost, honest CV AUC", "0.881", help="Patient-grouped 5-fold, leaky columns dropped. "
+          "With all columns it was 0.945 — the gap is missingness leakage in the data.")
+f2.metric("PCA-ANN CV AUC", "0.613", help="Best at 10 principal components, up from 0.571 for the raw-pixel ANN.")
+f3.metric("Stacking ensemble AUC", "0.887", help="Out-of-fold AUC on development patients; 0.944 on the one-time held-out test set.")
+
+with st.expander("What the final project found"):
+    st.markdown(
+        "- **The midterm AUC (0.952) was inflated** by patient leakage and by "
+        "missingness leakage: every malignant row has all fields filled in, "
+        "while 804 of 1,209 benign rows have five fields missing, so missing "
+        "values alone predict the label.\n"
+        "- **PCA helped the image model a little** (AUC 0.571 → 0.613 at "
+        "10 components) but did not help the metadata model.\n"
+        "- **K-means found no diagnostic clusters** in the images "
+        "(ARI ≈ 0 — clusters track brightness, not diagnosis), and metadata "
+        "clusters were mostly body-region profiles. K-means distance "
+        "features did not improve XGBoost.\n"
+        "- **Stacking** seven base models (including bagging: Random Forest "
+        "and bagged trees) beat the best single model out-of-fold "
+        "(0.887 vs 0.877) and missed the same number of cancers with far "
+        "fewer false alarms at 97% recall.\n"
+        "- Catching ~97% of cancers still costs many false alarms — that "
+        "trade-off is the honest headline of the project."
+    )
+    st.caption("The live prediction above uses the original saved midterm models "
+               "(60% XGBoost + 40% ANN, threshold 0.3). The final-project models "
+               "were evaluated offline and are documented in the README.")
