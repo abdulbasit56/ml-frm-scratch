@@ -4,3 +4,5 @@ images_ids.npy
 splits/X_train.npy
 splits/X_cv.npy
 splits/X_test.npy
+OCR/mnist_train.csv
+OCR/mnist_test.csv
