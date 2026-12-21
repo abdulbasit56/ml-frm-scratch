@@ -1,0 +1,5 @@
+variant=stack_all
+base_models=xgb_B,rf_B,logreg_B,xgb_km,bag_tree_B,ann_raw,ann_pca
+threshold=0.114122
+best_single=xgb_B
+weighted_fusion_weight=0.95

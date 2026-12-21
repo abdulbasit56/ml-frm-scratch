@@ -1,0 +1,16 @@
+variant,base_model,coefficient
+stack_all,xgb_B,2.470636106614784
+stack_all,rf_B,-0.19185306498888288
+stack_all,logreg_B,2.24691174808735
+stack_all,xgb_km,1.343217521094843
+stack_all,bag_tree_B,0.03352264603603388
+stack_all,ann_raw,-0.29430545990285734
+stack_all,ann_pca,1.3792730861965043
+stack_metadata,xgb_B,3.634991780135545
+stack_metadata,rf_B,-0.07566837744309499
+stack_metadata,logreg_B,2.4012226557062877
+stack_no_pixel,xgb_B,2.5020785139157375
+stack_no_pixel,rf_B,-0.20013331112081442
+stack_no_pixel,logreg_B,2.2796434924935793
+stack_no_pixel,xgb_km,1.3335416572747052
+stack_no_pixel,bag_tree_B,0.05822165387269031

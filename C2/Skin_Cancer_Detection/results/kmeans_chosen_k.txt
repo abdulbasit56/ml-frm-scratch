@@ -1,0 +1,2 @@
+pixel_k=2
+meta_k=10
