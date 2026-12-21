@@ -15,8 +15,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from cv_utils import (ensure_dirs, load_data, load_folds, meta_variant,
-                      metrics, path)
+from cv_utils import (RANDOM_STATE, ensure_dirs, load_data, load_folds,
+                      meta_variant, metrics, path)
 
 
 def components_needed(cumulative, target):
@@ -25,15 +25,16 @@ def components_needed(cumulative, target):
 
 def pixel_pca(X_pix, y, dev_idx):
     # Pixels are already 0-1, so no scaling; PCA centres automatically.
-    pca = PCA(n_components=None, random_state=42)
+    pca = PCA(n_components=None, random_state=RANDOM_STATE)
     scores = pca.fit_transform(X_pix[dev_idx])
     cumulative = np.cumsum(pca.explained_variance_ratio_)
     k90 = components_needed(cumulative, 0.90)
     k95 = components_needed(cumulative, 0.95)
-    print("Pixel PCA: %d components for 90%% variance, %d for 95%%"
-          % (k90, k95))
-    print("Variance in PC1/PC2: %.3f / %.3f"
-          % (pca.explained_variance_ratio_[0], pca.explained_variance_ratio_[1]))
+    print(f"Pixel PCA: {k90} components for 90% variance, {k95} for 95%")
+    print(
+        f"Variance in PC1/PC2: {pca.explained_variance_ratio_[0]:.3f} / "
+        f"{pca.explained_variance_ratio_[1]:.3f}"
+    )
 
     # Scree + cumulative.
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -41,9 +42,9 @@ def pixel_pca(X_pix, y, dev_idx):
     ax.plot(cumulative[:300], label="cumulative")
     ax.axhline(0.90, color="grey", linestyle="--", linewidth=1)
     ax.axhline(0.95, color="grey", linestyle=":", linewidth=1)
-    ax.annotate("90%% at k=%d" % k90, (k90, 0.90), textcoords="offset points",
+    ax.annotate(f"90% at k={k90}", (k90, 0.90), textcoords="offset points",
                 xytext=(5, -12))
-    ax.annotate("95%% at k=%d" % k95, (k95, 0.95), textcoords="offset points",
+    ax.annotate(f"95% at k={k95}", (k95, 0.95), textcoords="offset points",
                 xytext=(5, 5))
     ax.set_xlabel("component (first 300 shown)")
     ax.set_ylabel("variance ratio")
@@ -57,7 +58,9 @@ def pixel_pca(X_pix, y, dev_idx):
     fig, axes = plt.subplots(2, 5, figsize=(10, 4))
     for i, ax in enumerate(axes.flat):
         ax.imshow(pca.components_[i].reshape(64, 64), cmap="grey")
-        ax.set_title("PC%d (%.1f%%)" % (i + 1, 100 * pca.explained_variance_ratio_[i]))
+        ax.set_title(
+            f"PC{i + 1} ({100 * pca.explained_variance_ratio_[i]:.1f}%)"
+        )
         ax.axis("off")
     fig.suptitle("Top 10 principal components of lesion pixels")
     fig.tight_layout()
@@ -65,20 +68,20 @@ def pixel_pca(X_pix, y, dev_idx):
     plt.close(fig)
 
     # Reconstruction of 4 lesions at increasing k.
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(RANDOM_STATE)
     chosen = rng.choice(len(dev_idx), size=4, replace=False)
     ks = [10, 50, 100, 200]
     fig, axes = plt.subplots(4, 5, figsize=(10, 8))
     for r, row in enumerate(chosen):
         original = X_pix[dev_idx[row]]
         axes[r, 0].imshow(original.reshape(64, 64), cmap="grey", vmin=0, vmax=1)
-        axes[r, 0].set_title("original\ny=%d" % y[dev_idx[row]])
+        axes[r, 0].set_title(f"original\ny={y[dev_idx[row]]}")
         axes[r, 0].axis("off")
         for c, k in enumerate(ks):
             # Reconstruct from the first k scores: mean + scores @ components.
             recon = pca.mean_ + scores[row, :k] @ pca.components_[:k]
             axes[r, c + 1].imshow(recon.reshape(64, 64), cmap="grey", vmin=0, vmax=1)
-            axes[r, c + 1].set_title("k=%d" % k)
+            axes[r, c + 1].set_title(f"k={k}")
             axes[r, c + 1].axis("off")
     fig.suptitle("PCA reconstruction of lesion images")
     fig.tight_layout()
@@ -106,11 +109,13 @@ def meta_pca(X_meta, y, dev_idx, variant):
     imputer = SimpleImputer(strategy="median")
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(imputer.fit_transform(X))
-    pca = PCA(n_components=None, random_state=42)
+    pca = PCA(n_components=None, random_state=RANDOM_STATE)
     scores = pca.fit_transform(X_scaled)
     cumulative = np.cumsum(pca.explained_variance_ratio_)
-    print("Metadata PCA variant %s: %d features, %d components for 90%% variance"
-          % (variant, X.shape[1], components_needed(cumulative, 0.90)))
+    print(
+        f"Metadata PCA variant {variant}: {X.shape[1]} features, "
+        f"{components_needed(cumulative, 0.90)} components for 90% variance"
+    )
     return X, pca, scores, cumulative
 
 
@@ -118,7 +123,7 @@ def metadata_pca(X_meta, y, dev_idx):
     fitted = {v: meta_pca(X_meta, y, dev_idx, v) for v in ["A", "B"]}
 
     fig, ax = plt.subplots(figsize=(8, 5))
-    for variant, (X, pca, scores, cumulative) in fitted.items():
+    for variant, (_, _, _, cumulative) in fitted.items():
         ax.plot(range(1, len(cumulative) + 1), cumulative, marker="o",
                 label="variant " + variant)
     ax.axhline(0.90, color="grey", linestyle="--", linewidth=1)
@@ -152,10 +157,11 @@ def metadata_pca(X_meta, y, dev_idx):
         loadings = pd.Series(pca.components_[pc], index=X.columns)
         top = loadings.reindex(loadings.abs().sort_values(ascending=False).index)[:10]
         top.sort_values().plot(kind="barh", ax=ax)
-        ax.set_title("PC%d loadings (variant B)" % (pc + 1))
-        print("Metadata PC%d top features:" % (pc + 1),
-              ", ".join("%s (%+.2f)" % (name, value)
-                        for name, value in top.items()))
+        ax.set_title(f"PC{pc + 1} loadings (variant B)")
+        print(
+            f"Metadata PC{pc + 1} top features:",
+            ", ".join(f"{name} ({value:+.2f})" for name, value in top.items()),
+        )
     fig.tight_layout()
     fig.savefig(path("figures", "pca_meta_loadings.png"), dpi=150)
     plt.close(fig)
@@ -176,7 +182,7 @@ def metadata_downstream(X_meta, y, folds):
             steps = [("impute", SimpleImputer(strategy="median")),
                      ("scale", StandardScaler())]
             if k is not None:
-                steps.append(("pca", PCA(n_components=k, random_state=42)))
+                steps.append(("pca", PCA(n_components=k, random_state=RANDOM_STATE)))
             steps.append(("logreg", LogisticRegression(max_iter=1000)))
             model = Pipeline(steps)
             model.fit(X.iloc[train_idx], y[train_idx])
@@ -184,16 +190,18 @@ def metadata_downstream(X_meta, y, folds):
             aucs.append(metrics(y[val_idx], probs)["auc"])
         rows.append({"config": name, "auc_mean": np.mean(aucs),
                      "auc_std": np.std(aucs, ddof=1)})
-        print("Metadata logreg %-8s AUC %.3f +/- %.3f"
-              % (name, np.mean(aucs), np.std(aucs, ddof=1)))
+        print(
+            f"Metadata logreg {name:<8} AUC {np.mean(aucs):.3f} "
+            f"+/- {np.std(aucs, ddof=1):.3f}"
+        )
     pd.DataFrame(rows).to_csv(path("results", "pca_meta_downstream.csv"),
                               index=False)
 
 
 def main():
     ensure_dirs()
-    df, X_pix, X_meta, y, groups = load_data()
-    test_idx, dev_idx, folds = load_folds()
+    _, X_pix, X_meta, y, _ = load_data()
+    _, dev_idx, folds = load_folds()
     pixel_pca(X_pix, y, dev_idx)
     metadata_pca(X_meta, y, dev_idx)
     metadata_downstream(X_meta, y, folds)

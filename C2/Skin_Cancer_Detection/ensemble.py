@@ -20,9 +20,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
-from cv_utils import (ann_predict, ensure_dirs, fill_oof, inner_split,
-                      load_data, load_folds, meta_variant, metrics, oof_array,
-                      path, pick_threshold, train_ann, train_xgb)
+from cv_utils import (RANDOM_STATE, ann_predict, ensure_dirs, fill_oof,
+                      inner_split, load_data, load_folds, meta_variant, metrics,
+                      oof_array, path, pick_threshold, train_ann, train_xgb)
 from kmeans_analysis import (fit_kmeans_features, read_best_pca_k,
                              read_chosen_ks, transform_kmeans_features)
 
@@ -40,7 +40,7 @@ def make_rf():
     return Pipeline([
         ("impute", SimpleImputer(strategy="median")),
         ("rf", RandomForestClassifier(n_estimators=300, min_samples_leaf=3,
-                                      random_state=42)),
+                                      random_state=RANDOM_STATE)),
     ])
 
 
@@ -56,8 +56,8 @@ def make_bag_tree():
     return Pipeline([
         ("impute", SimpleImputer(strategy="median")),
         ("bag", BaggingClassifier(
-            estimator=DecisionTreeClassifier(max_depth=5, random_state=42),
-            n_estimators=100, random_state=42)),
+            estimator=DecisionTreeClassifier(max_depth=5, random_state=RANDOM_STATE),
+            n_estimators=100, random_state=RANDOM_STATE)),
     ])
 
 
@@ -75,14 +75,14 @@ def train_new_base_models(X_meta, y, dev_idx, folds):
             probs = model.predict_proba(X_b.iloc[val_idx])[:, 1]
             fill_oof(arr, pos, val_idx, probs)
         assert not np.isnan(arr).any()
-        np.save(path("results", "oof_%s.npy" % name), arr)
+        np.save(path("results", f"oof_{name}.npy"), arr)
         oof[name] = arr
-        print("%s OOF AUC=%.3f" % (name, metrics(y[dev_idx], arr)["auc"]))
+        print(f"{name} OOF AUC={metrics(y[dev_idx], arr)['auc']:.3f}")
     return oof
 
 
 def load_oof(name):
-    return np.load(path("results", "oof_%s.npy" % name))
+    return np.load(path("results", f"oof_{name}.npy"))
 
 
 def stacking_oof(oof_matrix, y_dev, dev_idx, folds):
@@ -159,7 +159,7 @@ def refit_base_models(X_pix, X_meta, y, groups, dev_idx, best_pca_k,
     predictors["ann_raw"] = lambda idx: ann_predict(ann_raw, X_pix[idx])
 
     # PCA + scaler fit on dev only, then the ANN on standardised scores.
-    pca = PCA(n_components=best_pca_k, random_state=42)
+    pca = PCA(n_components=best_pca_k, random_state=RANDOM_STATE)
     dev_scores = pca.fit_transform(X_pix[dev_idx])
     scaler = StandardScaler()
     dev_scores = scaler.fit_transform(dev_scores).astype(np.float32)
@@ -178,7 +178,7 @@ def refit_base_models(X_pix, X_meta, y, groups, dev_idx, best_pca_k,
 
 def main():
     ensure_dirs()
-    df, X_pix, X_meta, y, groups = load_data()
+    _, X_pix, X_meta, y, groups = load_data()
     test_idx, dev_idx, folds = load_folds()
     y_dev = y[dev_idx]
     best_pca_k = read_best_pca_k()
@@ -195,7 +195,7 @@ def main():
     oof = {name: oof[name] for name in BASE_MODELS}
     for name in BASE_MODELS:
         assert len(oof[name]) == len(dev_idx)
-        print("base %-10s OOF AUC=%.3f" % (name, metrics(y_dev, oof[name])["auc"]))
+        print(f"base {name:<10} OOF AUC={metrics(y_dev, oof[name])['auc']:.3f}")
 
     # Per-fold base results, derived from the OOF arrays.
     pos = {row: i for i, row in enumerate(dev_idx)}
@@ -217,7 +217,7 @@ def main():
     ax.set_yticks(range(len(BASE_MODELS)), BASE_MODELS)
     for i in range(len(BASE_MODELS)):
         for j in range(len(BASE_MODELS)):
-            ax.text(j, i, "%.2f" % corr.values[i, j], ha="center", va="center",
+            ax.text(j, i, f"{corr.values[i, j]:.2f}", ha="center", va="center",
                     color="white", fontsize=8)
     ax.set_title("Correlation of base-model OOF probabilities")
     fig.colorbar(image, ax=ax)
@@ -241,7 +241,7 @@ def main():
             best_w, best_auc = round(float(w), 2), auc
     strategies["weighted_tabular_image"] = (
         best_w * oof["xgb_B"] + (1 - best_w) * oof["ann_raw"],
-        "weight %.2f on xgb_B" % best_w)
+        f"weight {best_w:.2f} on xgb_B")
     print("Weighted fusion best weight on xgb_B:", best_w)
 
     strategies["soft_voting_metadata"] = (
@@ -252,7 +252,7 @@ def main():
     for variant, cols in STACK_VARIANTS.items():
         matrix = np.column_stack([oof[n] for n in cols])
         nested = stacking_oof(matrix, y_dev, dev_idx, folds)
-        np.save(path("results", "oof_%s.npy" % variant), nested)
+        np.save(path("results", f"oof_{variant}.npy"), nested)
         strategies[variant] = (nested, "meta-LogReg on " + ", ".join(cols))
         # Coefficients from the meta-learner fit on the full OOF matrix:
         # which base models does stacking trust?
@@ -261,7 +261,7 @@ def main():
         for col, coef in zip(cols, meta.coef_[0]):
             coef_rows.append({"variant": variant, "base_model": col,
                               "coefficient": coef})
-        print("%s nested OOF AUC=%.3f" % (variant, metrics(y_dev, nested)["auc"]))
+        print(f"{variant} nested OOF AUC={metrics(y_dev, nested)['auc']:.3f}")
     pd.DataFrame(coef_rows).to_csv(path("results", "stacking_coefficients.csv"),
                                    index=False)
     print(pd.DataFrame(coef_rows).round(3).to_string(index=False))
@@ -292,12 +292,13 @@ def main():
     chosen_cols = STACK_VARIANTS[chosen_variant]
     threshold = pick_threshold(y_dev, strategies[chosen_variant][0], 0.97)
     print("\nChosen final ensemble:", chosen_variant, chosen_cols)
-    print("Threshold from dev OOF (recall>=0.97): %.4f" % threshold)
+    print(f"Threshold from dev OOF (recall>=0.97): {threshold:.4f}")
     with open(path("results", "final_ensemble.txt"), "w") as f:
-        f.write("variant=%s\nbase_models=%s\nthreshold=%.6f\nbest_single=%s\n"
-                "weighted_fusion_weight=%.2f\n"
-                % (chosen_variant, ",".join(chosen_cols), threshold,
-                   best_single, best_w))
+        f.write(
+            f"variant={chosen_variant}\nbase_models={','.join(chosen_cols)}\n"
+            f"threshold={threshold:.6f}\nbest_single={best_single}\n"
+            f"weighted_fusion_weight={best_w:.2f}\n"
+        )
 
     predictors = refit_base_models(X_pix, X_meta, y, groups, dev_idx,
                                    best_pca_k, pixel_k, meta_k)
@@ -324,11 +325,15 @@ def main():
         m = metrics(y[test_idx], probs, thr)
         final_rows.append({"model": name, "threshold_type": thr_name,
                            "threshold": thr, **m})
-        print("%s @ %s (thr=%.3f): AUC=%.3f acc=%.3f recall=%.3f FN=%d FP=%d"
-              % (name, thr_name, thr, m["auc"], m["accuracy"], m["recall"],
-                 m["fn"], m["fp"]))
-        print("  confusion [[TN,FP],[FN,TP]] = [[%d,%d],[%d,%d]]"
-              % (m["tn"], m["fp"], m["fn"], m["tp"]))
+        print(
+            f"{name} @ {thr_name} (thr={thr:.3f}): AUC={m['auc']:.3f} "
+            f"acc={m['accuracy']:.3f} recall={m['recall']:.3f} "
+            f"FN={m['fn']} FP={m['fp']}"
+        )
+        print(
+            f"  confusion [[TN,FP],[FN,TP]] = "
+            f"[[{m['tn']},{m['fp']}],[{m['fn']},{m['tp']}]]"
+        )
     pd.DataFrame(final_rows).to_csv(path("results", "final_test.csv"),
                                     index=False)
     print("Saved results/ensemble_comparison.csv and results/final_test.csv")

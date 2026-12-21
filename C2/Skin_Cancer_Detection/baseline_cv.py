@@ -15,8 +15,8 @@ from cv_utils import (ann_predict, ensure_dirs, fill_oof, inner_split,
 
 def main():
     ensure_dirs()
-    df, X_pix, X_meta, y, groups = load_data()
-    test_idx, dev_idx, folds = load_folds()
+    _, X_pix, X_meta, y, groups = load_data()
+    _, dev_idx, folds = load_folds()
 
     oof = {}
     pos = None
@@ -37,8 +37,10 @@ def main():
             fill_oof(oof["oof_xgb_" + variant], pos, val_idx, probs)
             m = metrics(y[val_idx], probs)
             rows.append({"model": "xgb", "variant": variant, "fold": fold, **m})
-            print("fold %d xgb_%s  AUC=%.3f recall=%.3f FN=%d FP=%d"
-                  % (fold, variant, m["auc"], m["recall"], m["fn"], m["fp"]))
+            print(
+                f"fold {fold} xgb_{variant}  AUC={m['auc']:.3f} "
+                f"recall={m['recall']:.3f} FN={m['fn']} FP={m['fp']}"
+            )
 
         ann = train_ann(X_pix[inner_train], y[inner_train],
                         X_pix[inner_val], y[inner_val])
@@ -46,8 +48,10 @@ def main():
         fill_oof(oof["oof_ann_raw"], pos, val_idx, probs)
         m = metrics(y[val_idx], probs)
         rows.append({"model": "ann_raw", "variant": "image", "fold": fold, **m})
-        print("fold %d ann_raw AUC=%.3f recall=%.3f FN=%d FP=%d"
-              % (fold, m["auc"], m["recall"], m["fn"], m["fp"]))
+        print(
+            f"fold {fold} ann_raw AUC={m['auc']:.3f} "
+            f"recall={m['recall']:.3f} FN={m['fn']} FP={m['fp']}"
+        )
 
     results = pd.DataFrame(rows)
     results.to_csv(path("results", "baseline_cv.csv"), index=False)
@@ -57,10 +61,13 @@ def main():
 
     print("\nMean +/- std over 5 folds (threshold 0.5):")
     for (model, variant), grp in results.groupby(["model", "variant"]):
-        print("%s_%s: AUC %.3f +/- %.3f   recall %.3f +/- %.3f"
-              % (model, variant, grp["auc"].mean(), grp["auc"].std(),
-                 grp["recall"].mean(), grp["recall"].std()))
-    print("Saved results/baseline_cv.csv and OOF arrays (len %d)" % len(dev_idx))
+        print(
+            f"{model}_{variant}: AUC {grp['auc'].mean():.3f} "
+            f"+/- {grp['auc'].std():.3f}   "
+            f"recall {grp['recall'].mean():.3f} +/- "
+            f"{grp['recall'].std():.3f}"
+        )
+    print(f"Saved results/baseline_cv.csv and OOF arrays (len {len(dev_idx)})")
 
 
 if __name__ == "__main__":

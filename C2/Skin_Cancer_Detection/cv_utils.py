@@ -48,7 +48,7 @@ def load_folds():
     All indices are row positions into the full 2,298-row arrays.
     """
     data = np.load(path("splits_cv", "folds.npz"))
-    folds = [(data["fold%d_train" % i], data["fold%d_val" % i]) for i in range(5)]
+    folds = [(data[f"fold{i}_train"], data[f"fold{i}_val"]) for i in range(5)]
     return data["test_idx"], data["dev_idx"], folds
 
 
@@ -118,8 +118,13 @@ def train_xgb(X_train, y_train, X_es, y_es):
     """
     from xgboost import XGBClassifier
 
-    model = XGBClassifier(n_estimators=300, learning_rate=0.1, verbosity=0,
-                          random_state=RANDOM_STATE, early_stopping_rounds=50)
+    model = XGBClassifier(
+        n_estimators=300,
+        learning_rate=0.1,
+        verbosity=0,
+        random_state=RANDOM_STATE,
+        early_stopping_rounds=50,
+    )
     model.fit(X_train, y_train, eval_set=[(X_es, y_es)], verbose=False)
     return model
 

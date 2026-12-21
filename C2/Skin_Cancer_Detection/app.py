@@ -77,8 +77,10 @@ with col1:
     gender      = st.selectbox("Gender", options=["Unknown", "Female", "Male"])
     fitspatrick = st.selectbox("Fitzpatrick skin type", options=["Unknown", 1, 2, 3, 4, 5, 6])
     region      = st.selectbox("Body region", options=REGIONS, format_func=lambda x: x.title())
-    diameter    = st.number_input("Lesion diameter (mm)", min_value=0.0, max_value=100.0, value=None,
-                                  step=1.0, placeholder="Unknown")
+     diameter    = st.number_input("Lesion diameter (mm)", min_value=0.0, max_value=100.0, value=None,
+                                  step=1.0, placeholder="Type a number, or leave empty if unknown",
+                                  help="Click inside the field and type the diameter in mm, "
+                                       "then press Enter. Leave it empty if unknown.")
     smoke       = st.selectbox("Smokes", options=list(YES_NO))
     history     = st.selectbox("Previous skin cancer", options=list(YES_NO))
 with col2:

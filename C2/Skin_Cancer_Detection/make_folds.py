@@ -14,7 +14,7 @@ from cv_utils import RANDOM_STATE, ensure_dirs, load_data, path
 
 def main():
     ensure_dirs()
-    df, X_pix, X_meta, y, groups = load_data()
+    df, _, _, y, groups = load_data()
     print("rows:", len(df), "patients:", len(np.unique(groups)),
           "malignant:", int(y.sum()), "benign:", int((y == 0).sum()))
 
@@ -49,19 +49,21 @@ def main():
 
     save = {"test_idx": test_idx, "dev_idx": dev_idx}
     for i, (train_idx, val_idx) in enumerate(folds):
-        save["fold%d_train" % i] = train_idx
-        save["fold%d_val" % i] = val_idx
+        save[f"fold{i}_train"] = train_idx
+        save[f"fold{i}_val"] = val_idx
     np.savez(path("splits_cv", "folds.npz"), **save)
 
     def balance(name, idx):
-        print("%s: n=%d  malignant=%d (%.1f%%)  patients=%d"
-              % (name, len(idx), int(y[idx].sum()),
-                 100 * y[idx].mean(), len(np.unique(groups[idx]))))
+        print(
+            f"{name}: n={len(idx)}  malignant={int(y[idx].sum())} "
+            f"({100 * y[idx].mean():.1f}%)  "
+            f"patients={len(np.unique(groups[idx]))}"
+        )
 
     balance("dev ", dev_idx)
     balance("test", test_idx)
     for i, (train_idx, val_idx) in enumerate(folds):
-        balance("fold %d val" % i, val_idx)
+        balance(f"fold {i} val", val_idx)
     print("Saved", os.path.join("splits_cv", "folds.npz"))
 
 

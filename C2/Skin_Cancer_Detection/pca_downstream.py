@@ -14,17 +14,17 @@ from sklearn.decomposition import PCA
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from cv_utils import (ann_predict, ensure_dirs, fill_oof, inner_split,
-                      load_data, load_folds, metrics, oof_array, path,
-                      train_ann)
+from cv_utils import (RANDOM_STATE, ann_predict, ensure_dirs, fill_oof,
+                      inner_split, load_data, load_folds, metrics, oof_array,
+                      path, train_ann)
 
 K_VALUES = [10, 25, 50, 100, 200]
 
 
 def main():
     ensure_dirs()
-    df, X_pix, X_meta, y, groups = load_data()
-    test_idx, dev_idx, folds = load_folds()
+    _, X_pix, _, y, groups = load_data()
+    _, dev_idx, folds = load_folds()
 
     # OOF storage per (model, k), aligned to dev_idx order.
     oof = {}
@@ -39,7 +39,7 @@ def main():
         # Fit PCA once per fold at the largest k; smaller k = first columns.
         # (PCA components are ordered, so slicing is exact, not an shortcut
         # that changes the result.)
-        pca = PCA(n_components=max(K_VALUES), random_state=42)
+        pca = PCA(n_components=max(K_VALUES), random_state=RANDOM_STATE)
         train_scores = pca.fit_transform(X_pix[train_idx])
         val_scores = pca.transform(X_pix[val_idx])
         # Map full-array rows to positions inside train_scores.
@@ -60,7 +60,7 @@ def main():
             fill_oof(oof[("ann", k)], pos, val_idx, probs)
             m = metrics(y[val_idx], probs)
             rows.append({"model": "ann_pca", "n_components": k, "fold": fold, **m})
-            print("fold %d ann_pca k=%-3d AUC=%.3f" % (fold, k, m["auc"]))
+            print(f"fold {fold} ann_pca k={k:<3} AUC={m['auc']:.3f}")
 
             logreg = LogisticRegression(max_iter=1000)
             logreg.fit(X_tr, y[train_idx])
@@ -69,7 +69,7 @@ def main():
             m = metrics(y[val_idx], probs)
             rows.append({"model": "logreg_pca", "n_components": k,
                          "fold": fold, **m})
-            print("fold %d logreg_pca k=%-3d AUC=%.3f" % (fold, k, m["auc"]))
+            print(f"fold {fold} logreg_pca k={k:<3} AUC={m['auc']:.3f}")
 
     results = pd.DataFrame(rows)
     summary = (results.groupby(["model", "n_components"])["auc"]
@@ -102,7 +102,7 @@ def main():
         ax.errorbar(sub["n_components"], sub["mean"], yerr=sub["std"],
                     marker="o", capsize=3, label=model_name)
     ax.axhline(raw_auc, color="grey", linestyle="--",
-               label="raw-pixel ANN (%.3f)" % raw_auc)
+               label=f"raw-pixel ANN ({raw_auc:.3f})")
     ax.set_xlabel("PCA components")
     ax.set_ylabel("mean CV AUC")
     ax.set_title("Image model AUC vs number of PCA components")
