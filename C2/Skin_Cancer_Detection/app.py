@@ -12,7 +12,8 @@ from xgboost import XGBClassifier
 from fusion import fuse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "OCR"))
-import digit_ocr
+import char_ocr
+from streamlit_drawable_canvas import st_canvas
 
 
 BASE_DIR   = Path(__file__).resolve().parent
@@ -68,7 +69,7 @@ def build_tabular_row(inputs, region):
     return pd.DataFrame([row], columns=FEATURE_COLS)
 
 
-tab_skin, tab_ocr = st.tabs(["Skin cancer detector", "Digit OCR"])
+tab_skin, tab_ocr = st.tabs(["Skin cancer detector", "Character OCR"])
 
 with tab_skin:
     # ── INPUTS ───────────────────────────────────────────────────────────────────
@@ -191,33 +192,72 @@ with tab_skin:
                    "were evaluated offline and are documented in the README.")
 
 
-# ── DIGIT OCR TAB ────────────────────────────────────────────────────────────
+# ── CHARACTER OCR TAB ────────────────────────────────────────────────────────
 @st.cache_resource
 def get_ocr_model():
-    return digit_ocr.load_model()
+    return char_ocr.load_model()
+
+
+def canvas_to_image(rgba):
+    """Turn the canvas drawing (RGBA array) into a white-on-black greyscale PIL image.
+
+    Brightness x opacity: white strokes -> white, empty or black background -> black.
+    """
+    rgba = rgba.astype(np.float32)
+    ink = rgba[:, :, :3].mean(axis=2) * (rgba[:, :, 3] / 255.0)
+    return Image.fromarray(ink.astype(np.uint8), mode="L")
+
+
+def show_ocr_result(source):
+    """Run the OCR on an uploaded file or a drawn image and show the result."""
+    if not char_ocr.model_exists():
+        st.error("OCR model not found. Run `python char_ocr.py train` inside the OCR folder first.")
+        return
+    try:
+        best, seen = char_ocr.recognise(source, top_k=3, model=get_ocr_model())
+    except ValueError:
+        st.info("No character found. Draw or upload a single character first.")
+        return
+
+    char, prob = best[0]
+    c1, c2 = st.columns(2)
+    c1.metric("Predicted character", char)
+    c2.metric("Confidence", f"{prob:.1%}")
+    st.write("Top guesses: " + ", ".join(f"**{c}** ({p:.1%})" for c, p in best))
+    st.caption("Some characters look almost the same when handwritten "
+               "(o/O/0, l/I/1, s/S, c/C, x/X), so check the top guesses too.")
+    st.image(seen, caption="What the network sees (28x28)", width=140, clamp=True)
 
 
 with tab_ocr:
-    st.subheader("Digit OCR")
-    st.write("A neural network written from scratch in numpy (no TensorFlow), trained on MNIST. "
-             "Upload a picture of a single handwritten digit (0-9).")
+    st.subheader("Character OCR")
+    st.write("A neural network written from scratch in numpy (no TensorFlow), trained on EMNIST. "
+             "It recognises one handwritten character: a digit (0-9), "
+             "a capital letter (A-Z) or a small letter (a-z).")
 
-    ocr_file = st.file_uploader("Upload a digit image", type=["png", "jpg", "jpeg"], key="ocr_upload")
+    mode = st.radio("Input", ["Draw on the board", "Upload an image"], horizontal=True, key="ocr_mode")
 
-    if ocr_file is not None:
-        st.image(ocr_file, caption="Uploaded image", width=200)
-
-        if not digit_ocr.model_exists():
-            st.error("OCR model not found. Run `python digit_ocr.py train` inside the OCR folder first.")
-        else:
-            try:
-                best, seen = digit_ocr.recognise(ocr_file, top_k=3, model=get_ocr_model())
-            except ValueError as e:
-                st.error(str(e))
+    if mode == "Draw on the board":
+        st.caption("Draw one large character in the middle of the board, then press Recognise. "
+                   "Use the bin icon under the board to clear it.")
+        brush = st.slider("Brush size", min_value=8, max_value=30, value=18, key="ocr_brush")
+        canvas = st_canvas(
+            stroke_width=brush,
+            stroke_color="#FFFFFF",
+            background_color="#000000",
+            width=280,
+            height=280,
+            drawing_mode="freedraw",
+            key="ocr_canvas",
+        )
+        if st.button("Recognise", key="ocr_recognise"):
+            if canvas.image_data is None:
+                st.info("The board is not ready yet, try again.")
             else:
-                digit, prob = best[0]
-                c1, c2 = st.columns(2)
-                c1.metric("Predicted digit", digit)
-                c2.metric("Confidence", f"{prob:.1%}")
-                st.write("Top guesses: " + ", ".join(f"**{d}** ({p:.1%})" for d, p in best))
-                st.image(seen, caption="What the network sees (28x28)", width=140, clamp=True)
+                show_ocr_result(canvas_to_image(canvas.image_data))
+
+    else:
+        ocr_file = st.file_uploader("Upload a character image", type=["png", "jpg", "jpeg"], key="ocr_upload")
+        if ocr_file is not None:
+            st.image(ocr_file, caption="Uploaded image", width=200)
+            show_ocr_result(ocr_file)

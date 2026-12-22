@@ -1,14 +1,15 @@
 """
-Digit OCR (0-9) using a neural network written from scratch (numpy only).
+Character OCR: digits 0-9, capital letters A-Z and small letters a-z (62 classes),
+using a neural network written from scratch (numpy only).
 
 Needs:    pip install numpy pandas pillow
-Data:     MNIST CSV files, kept next to this script
-              mnist_train.csv
-              mnist_test.csv
+Data:     EMNIST ByClass CSV files (Kaggle dataset "crawford/emnist"), kept next to this script
+              emnist-byclass-train.csv
+              emnist-byclass-test.csv
 
-Train:    python digit_ocr.py train
-          (or: python digit_ocr.py train path/to/train.csv path/to/test.csv)
-Predict:  python digit_ocr.py predict my_digit.png
+Train:    python char_ocr.py train
+          (or: python char_ocr.py train path/to/train.csv path/to/test.csv)
+Predict:  python char_ocr.py predict my_letter.png
 """
 
 import sys
@@ -19,25 +20,51 @@ import pandas as pd
 from PIL import Image  # used only to open image files
 
 HERE = Path(__file__).resolve().parent
-CLASSES = "0123456789"
-N_CLASSES = len(CLASSES)
-MODEL_FILE = HERE / "digit_model.npz"
-TRAIN_CSV = HERE / "mnist_train.csv"
-TEST_CSV = HERE / "mnist_test.csv"
+
+# EMNIST ByClass labels: 0-9 are digits, 10-35 are A-Z, 36-61 are a-z
+CLASSES = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+N_CLASSES = len(CLASSES)   # 62
+
+MODEL_FILE = HERE / "char_model.npz"
+TRAIN_CSV = HERE / "emnist-byclass-train.csv"
+TEST_CSV = HERE / "emnist-byclass-test.csv"
 
 
 # ---------------- data ----------------
 
-def load_mnist(path, per_class=None):
-    """Read an MNIST CSV (header row, then label + 784 pixels), optionally keeping at most `per_class` per digit."""
-    data = pd.read_csv(path).to_numpy()
-    y = data[:, 0].astype(int)
-    X = data[:, 1:].astype(np.float32) / 255.0
+def load_emnist(path, per_class):
+    """Read an EMNIST ByClass CSV, keeping at most `per_class` images of each character.
 
-    if per_class is not None:
-        keep = np.concatenate([np.where(y == c)[0][:per_class] for c in range(N_CLASSES)])
-        X, y = X[keep], y[keep]
-    return X, y
+    ByClass is very unbalanced (e.g. ~35,000 of each digit but ~2,500 of some
+    small letters), so capping each class keeps the network from just
+    learning to say "digit".
+    """
+    counts = np.zeros(N_CLASSES, dtype=int)
+    images, labels = [], []
+
+    # the file is large (~700 MB), so read it in pieces
+    for chunk in pd.read_csv(path, header=None, chunksize=50000):
+        data = chunk.to_numpy()
+        y = data[:, 0]
+        x = data[:, 1:]
+
+        for c in range(N_CLASSES):
+            still_needed = per_class - counts[c]
+            rows = np.where(y == c)[0][:still_needed]
+            images.append(x[rows].astype(np.uint8))
+            labels.append(y[rows])
+            counts[c] += len(rows)
+
+        if np.all(counts >= per_class):
+            break
+
+    X = np.concatenate(images)
+    y = np.concatenate(labels).astype(int)
+
+    # EMNIST images are stored sideways, so swap rows and columns
+    X = X.reshape(-1, 28, 28).transpose(0, 2, 1).reshape(-1, 784)
+
+    return X.astype(np.float32) / 255.0, y
 
 
 def one_hot(y, classes):
@@ -120,6 +147,17 @@ def predict_probs(X, weights, biases):
 def accuracy(X, y, weights, biases):
     predictions = predict_probs(X, weights, biases).argmax(axis=1)
     return np.mean(predictions == y)
+
+
+def case_insensitive_accuracy(X, y, weights, biases):
+    """Count 'c' predicted as 'C' (and similar) as correct.
+
+    Many letters look the same in both cases when handwritten (c/C, o/O,
+    s/S, x/X ...), so this shows how many mistakes are only about case.
+    """
+    predictions = predict_probs(X, weights, biases).argmax(axis=1)
+    folded = np.array([ord(ch.lower()) for ch in CLASSES])
+    return np.mean(folded[predictions] == folded[y])
 
 
 def train(X, y, X_val, y_val, epochs=25, batch_size=128,
@@ -207,19 +245,21 @@ def shrink(image, new_h, new_w):
 
 
 def prepare_image(source):
-    """Make a photo or drawing of one digit look like an MNIST image.
+    """Make a photo or drawing of one character look like an EMNIST image.
 
-    `source` is a file path or an open file object (e.g. a Streamlit upload).
+    `source` is a file path, an open file object (e.g. a Streamlit upload)
+    or a PIL image (e.g. a drawing from the Streamlit canvas).
     """
+    img = source if isinstance(source, Image.Image) else Image.open(source)
+
     # transparent PNGs: paste on white so the background isn't read as black ink
-    img = Image.open(source)
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
         background = Image.new("RGBA", img.size, (255, 255, 255, 255))
         img = Image.alpha_composite(background, img)
     image = np.array(img.convert("L"), dtype=np.float32) / 255.0
 
-    # MNIST is white ink on black, so invert if the background is light
+    # EMNIST is white ink on black, so invert if the background is light
     border = np.concatenate([image[0], image[-1], image[:, 0], image[:, -1]])
     if np.median(border) > 0.5:
         image = 1 - image
@@ -227,10 +267,10 @@ def prepare_image(source):
     # remove the background and make the ink bright
     image = np.clip(image - np.median(image), 0, None)
     if image.max() == 0:
-        raise ValueError("No digit found in the image")
+        raise ValueError("No character found in the image")
     image /= image.max()
 
-    # crop tightly around the digit
+    # crop tightly around the character
     rows, cols = np.where(image > 0.3)
     image = image[rows.min():rows.max() + 1, cols.min():cols.max() + 1]
 
@@ -241,14 +281,14 @@ def prepare_image(source):
     top, left = (side - h) // 2, (side - w) // 2
     square[top:top + h, left:left + w] = image
 
-    # 20x20 digit with a 4 pixel margin = 28x28 (the MNIST layout)
+    # 24x24 character with a 2 pixel margin = 28x28 (the EMNIST layout)
     final = np.zeros((28, 28), dtype=np.float32)
-    final[4:24, 4:24] = shrink(square, 20, 20)
+    final[2:26, 2:26] = shrink(square, 24, 24)
     return final.reshape(1, 784)
 
 
 def recognise(source, top_k=3, model=None):
-    """Return [(digit, probability), ...] for the best guesses, plus the 28x28 image the network saw."""
+    """Return [(character, probability), ...] for the best guesses, plus the 28x28 image the network saw."""
     weights, biases = model if model is not None else load_model()
     X = prepare_image(source)
     probs = predict_probs(X, weights, biases)[0]
@@ -265,21 +305,23 @@ def main():
         train_csv = sys.argv[2] if len(sys.argv) == 4 else TRAIN_CSV
         test_csv = sys.argv[3] if len(sys.argv) == 4 else TEST_CSV
 
-        print("Loading data...")
-        X, y = load_mnist(train_csv)
-        X_test, y_test = load_mnist(test_csv)
+        print("Loading data (this takes a few minutes)...", flush=True)
+        X, y = load_emnist(train_csv, per_class=2400)
+        X_test, y_test = load_emnist(test_csv, per_class=400)
         X_train, y_train, X_val, y_val = split_data(X, y)
-        print(f"train {len(X_train)}, validation {len(X_val)}, test {len(X_test)}")
+        print(f"train {len(X_train)}, validation {len(X_val)}, test {len(X_test)}", flush=True)
 
         weights, biases = train(X_train, y_train, X_val, y_val)
         save_model(weights, biases)
 
-        print(f"test accuracy: {accuracy(X_test, y_test, weights, biases):.3f}")
+        print(f"test accuracy (62 classes): {accuracy(X_test, y_test, weights, biases):.3f}")
+        print(f"test accuracy (ignoring case): "
+              f"{case_insensitive_accuracy(X_test, y_test, weights, biases):.3f}")
 
     elif len(sys.argv) == 3 and sys.argv[1] == "predict":
         best, _ = recognise(sys.argv[2])
-        for digit, p in best:
-            print(f"{digit}  {p * 100:.1f}%")
+        for char, p in best:
+            print(f"{char}  {p * 100:.1f}%")
 
     else:
         print(__doc__)
